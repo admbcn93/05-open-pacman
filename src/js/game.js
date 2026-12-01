@@ -21,13 +21,15 @@ function createGame() {
   grid[ PACMAN_START.y ][ PACMAN_START.x ] = 0;
 
   let dots = 0;
-  for ( const row of grid ) for ( const v of row ) if ( v === 2 ) dots++;
+  for ( const row of grid ) for ( const v of row ) if ( v === 2 || v === 4 ) dots++;
 
   return {
     state: 'start',
     score: 0,
     lives: 3,
     dotsRemaining: dots,
+    frightened: false,
+    frightenedTimer: 0,
     grid,
     pacman: {
       x: PACMAN_START.x,
@@ -80,6 +82,12 @@ function wrapTunnel( a, width ) {
   }
 }
 
+// Activa el modo asustado: los fantasmas huyen de Pacman por un tiempo.
+function startFrightened( game ) {
+  game.frightened = true;
+  game.frightenedTimer = 180; // frames con asustado
+}
+
 function movePacman( game ) {
   const p = game.pacman;
   const grid = game.grid;
@@ -94,11 +102,13 @@ function movePacman( game ) {
       p.dir = p.nextDir;
       p.nextDir = null;
     }
-    // Comer dot.
-    if ( grid[ p.y ][ p.x ] === 2 ) {
+    // Comer dot o power pellet.
+    const value = grid[ p.y ][ p.x ];
+    if ( value === 2 || value === 4 ) {
       grid[ p.y ][ p.x ] = 0;
-      game.score += 10;
+      game.score += value === 4 ? 50 : 10;
       game.dotsRemaining--;
+      if ( value === 4 ) startFrightened( game );
     }
     // Si no puede seguir, se detiene en la celda.
     if ( !canMove( grid, p.x, p.y, p.dir, 'pacman' ) ) return;
@@ -120,6 +130,11 @@ function decideGhost( game, g ) {
   // Sin salida (callejon): permitir el giro de 180.
   const choices = options.length ? options : [ '' + OPPOSITE[ g.dir ] ];
 
+  if ( game.frightened ) {
+    // En modo asustado los fantasmas se mueven al azar entre opciones legales.
+    g.dir = choices[ Math.floor( Math.random() * choices.length ) ];
+    return;
+  }
   if ( g.kind === 'hunter' ) {
     const px = Math.round( p.x );
     const py = Math.round( p.y );
@@ -176,17 +191,30 @@ function collides( a, b ) {
 }
 
 function update( game ) {
+  if ( game.frightened ) {
+    game.frightenedTimer--;
+    if ( game.frightenedTimer <= 0 ) game.frightened = false;
+  }
   movePacman( game );
   game.ghosts.forEach( ( g ) => moveGhost( game, g ) );
 
   for ( const g of game.ghosts ) {
     if ( collides( game.pacman, g ) ) {
-      game.lives--;
-      if ( game.lives <= 0 ) {
-        game.state = 'lost';
-        return;
+      if ( game.frightened ) {
+        // Pacman se come al fantasma asustado.
+        game.score += 200;
+        const idx = game.ghosts.indexOf( g );
+        g.x = GHOST_STARTS[ idx ].x;
+        g.y = GHOST_STARTS[ idx ].y;
+        g.dir = 'up';
+      } else {
+        game.lives--;
+        if ( game.lives <= 0 ) {
+          game.state = 'lost';
+          return;
+        }
+        resetPositions( game );
       }
-      resetPositions( game );
       break;
     }
   }
